@@ -1,6 +1,7 @@
 package com.tuner.hybrid
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -101,7 +102,7 @@ private fun Modifier.window(inTune: Boolean): Modifier {
 
 @Composable
 private fun Dial(cents: Float?, accent: Color) {
-    val needle by animateFloatAsState((cents ?: 0f).coerceIn(-50f, 50f), label = "needle")
+    val needle by animateFloatAsState((cents ?: 0f).coerceIn(-50f, 50f), animationSpec = spring(dampingRatio = 1f, stiffness = 60f), label = "needle")
     Canvas(Modifier.fillMaxSize()) {
         val pivot = Offset(size.width / 2, size.height - 12.dp.toPx())
         val r = minOf(size.width * 0.55f, size.height * 0.62f)
