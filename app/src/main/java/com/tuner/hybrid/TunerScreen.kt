@@ -133,8 +133,8 @@ private fun Dial(cents: Float?, accent: Color) {
 @Composable
 private fun Strobe(cents: Float?, accent: Color) {
     val latest by rememberUpdatedState(cents)
-    // Position measured in stripe cycles of the lowest band
-    var phase by remember { mutableStateOf(0f) }
+    // Each row's position, in stripe cycles of the top row (0 = lined up)
+    var phases by remember { mutableStateOf(List(4) { it * 0.23f }) }
     LaunchedEffect(Unit) {
         var last = withFrameNanos { it }
         while (true) {
@@ -142,9 +142,16 @@ private fun Strobe(cents: Float?, accent: Color) {
             val dt = ((now - last) / 1e9f).coerceAtMost(0.05f)
             last = now
             val c = latest ?: continue
-            if (abs(c) > IN_TUNE) {
-                // Negative (flat) moves left, positive (sharp) moves right
-                phase = (phase + c.coerceIn(-50f, 50f) * 0.03f * dt).mod(1f)
+            phases = phases.mapIndexed { band, p ->
+                if (abs(c) <= IN_TUNE) {
+                    // Glide the shortest way into line, then stay locked
+                    val gap = if (p > 0.5f) 1f - p else -p
+                    (p + gap * (dt * 6f).coerceAtMost(1f)).mod(1f)
+                } else {
+                    // Flat drifts left, sharp drifts right, each row at its own speed
+                    val speed = 0.03f * (0.6f + 0.35f * band)
+                    (p + c.coerceIn(-50f, 50f) * speed * dt).mod(1f)
+                }
             }
         }
     }
@@ -153,7 +160,7 @@ private fun Strobe(cents: Float?, accent: Color) {
         val row = size.height / 4f
         for (band in 0..3) {
             val period = base / (1 shl band)
-            var x = (phase * base).mod(period) - period
+            var x = (phases[band] * base).mod(period) - period
             while (x < size.width) {
                 drawRect(
                     accent.copy(alpha = 1f - band * 0.14f),
