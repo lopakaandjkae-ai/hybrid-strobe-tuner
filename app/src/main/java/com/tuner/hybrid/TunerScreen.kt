@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
@@ -102,7 +103,7 @@ private fun Modifier.window(inTune: Boolean): Modifier {
 
 @Composable
 private fun Dial(cents: Float?, accent: Color) {
-    val needle by animateFloatAsState((cents ?: 0f).coerceIn(-50f, 50f), animationSpec = spring(dampingRatio = 1f, stiffness = 150f), label = "needle")
+    val needle by animateFloatAsState((cents ?: 0f).coerceIn(-50f, 50f), animationSpec = spring(dampingRatio = 1f, stiffness = 80f), label = "needle")
     Canvas(Modifier.fillMaxSize()) {
         val pivot = Offset(size.width / 2, size.height - 12.dp.toPx())
         val r = minOf(size.width * 0.55f, size.height * 0.62f)
@@ -149,6 +150,7 @@ private fun History(cents: Float?) {
     }
     Canvas(Modifier.fillMaxSize()) {
         val top = 14.dp.toPx()
+        val dot = 7.dp.toPx()
         val half = size.width / 2 - 10.dp.toPx()
         fun xOf(c: Float) = size.width / 2 + c.coerceIn(-50f, 50f) / 50f * half
         fun colorOf(c: Float) = if (abs(c) <= IN_TUNE) Green else Red
@@ -168,7 +170,7 @@ private fun History(cents: Float?) {
         var prevCents = 0f
         for ((time, c) in points) {
             if (c == null) { prevPos = null; continue }
-            val pos = Offset(xOf(c), top + (now - time).toFloat() / HISTORY_NS * (size.height - top))
+            val pos = Offset(xOf(c), top + dot + (now - time).toFloat() / HISTORY_NS * (size.height - top - dot))
             val from = prevPos
             // Don't join across a jump to a different note
             if (from != null && abs(c - prevCents) < 40f) {
@@ -177,7 +179,7 @@ private fun History(cents: Float?) {
             prevPos = pos
             prevCents = c
         }
-        latest?.let { drawCircle(colorOf(it), 9.dp.toPx(), Offset(xOf(it), top)) }
+        latest?.let { drawCircle(Color.White, dot, Offset(xOf(it), top), style = Stroke(2.dp.toPx())) }
     }
     Box(Modifier.fillMaxSize()) {
         Text("♭", color = Dim, fontSize = 28.sp, modifier = Modifier.align(Alignment.TopStart))

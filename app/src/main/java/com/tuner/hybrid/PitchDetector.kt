@@ -47,6 +47,9 @@ class PitchDetector {
                 val chunk = ShortArray(HOP)
                 val recent = ArrayDeque<Float>()
                 var misses = 0
+                var smooth = 0f    // value shown on screen
+                var candidate = 0f // possible new note
+                var seen = 0
                 while (isActive) {
                     val n = record.read(chunk, 0, HOP)
                     if (n <= 0) break
@@ -54,18 +57,28 @@ class PitchDetector {
                     for (i in 0 until n) window[LENGTH - n + i] = chunk[i] / 32768f
                     val hz = detect(window)
                     if (hz == null) {
-                        if (++misses >= 64) {
+                        if (++misses >= 150) {
                             recent.clear()
                             _pitch.value = null
                         }
                         continue
                     }
                     misses = 0
-                    // A jump of more than about half a semitone is a new note
-                    if (recent.isNotEmpty() && abs(hz / recent.last() - 1f) > 0.03f) recent.clear()
+                    // Only switch notes once the new pitch repeats, so stray readings are ignored
+                    if (recent.isNotEmpty() && abs(hz / smooth - 1f) > 0.03f) {
+                        seen = if (seen > 0 && abs(hz / candidate - 1f) <= 0.03f) seen + 1 else 1
+                        candidate = hz
+                        if (seen < 4) continue
+                        recent.clear()
+                    }
+                    seen = 0
+                    val fresh = recent.isEmpty()
                     recent.addLast(hz)
-                    if (recent.size > 3) recent.removeFirst()
-                    _pitch.value = recent.sorted()[recent.size / 2]
+                    if (recent.size > 7) recent.removeFirst()
+                    val median = recent.sorted()[recent.size / 2]
+                    // Ease toward the new value instead of jumping to it
+                    smooth = if (fresh) median else smooth + 0.2f * (median - smooth)
+                    _pitch.value = smooth
                 }
             } finally {
                 record.release()
