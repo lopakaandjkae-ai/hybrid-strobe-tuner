@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 private const val RATE = 44100
 private const val LENGTH = 4096      // analysis window, about 93 ms
-private const val HOP = 2048         // new samples per reading
+private const val HOP = 1024         // new samples per reading (about 43 a second)
 private const val GATE = 0.0008      // RMS noise gate (lower = more sensitive)
 private const val THRESHOLD = 0.18f  // YIN confidence
 private const val MIN_HZ = 27.5f
@@ -54,7 +54,7 @@ class PitchDetector {
                     for (i in 0 until n) window[LENGTH - n + i] = chunk[i] / 32768f
                     val hz = detect(window)
                     if (hz == null) {
-                        if (++misses >= 32) {
+                        if (++misses >= 64) {
                             recent.clear()
                             _pitch.value = null
                         }
@@ -64,7 +64,7 @@ class PitchDetector {
                     // A jump of more than about half a semitone is a new note
                     if (recent.isNotEmpty() && abs(hz / recent.last() - 1f) > 0.03f) recent.clear()
                     recent.addLast(hz)
-                    if (recent.size > 5) recent.removeFirst()
+                    if (recent.size > 3) recent.removeFirst()
                     _pitch.value = recent.sorted()[recent.size / 2]
                 }
             } finally {

@@ -73,7 +73,7 @@ fun TunerScreen(pitch: Float?, granted: Boolean, onAllowMic: () -> Unit) {
             Text(cents?.let { String.format(Locale.US, "%+.1f cents", it) } ?: "--.- cents",
                 color = accent, fontSize = 22.sp)
         }
-        Box(Modifier.weight(1f).window(inTune)) { Strobe(cents, accent) }
+        Box(Modifier.weight(1f).window(inTune)) { History(cents) }
         if (!granted) Button(onClick = onAllowMic) { Text("Allow microphone") }
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedButton(onClick = { a4 = (a4 - 1).coerceIn(435, 445) }, enabled = a4 > 435) {
@@ -102,7 +102,7 @@ private fun Modifier.window(inTune: Boolean): Modifier {
 
 @Composable
 private fun Dial(cents: Float?, accent: Color) {
-    val needle by animateFloatAsState((cents ?: 0f).coerceIn(-50f, 50f), animationSpec = spring(dampingRatio = 1f, stiffness = 60f), label = "needle")
+    val needle by animateFloatAsState((cents ?: 0f).coerceIn(-50f, 50f), animationSpec = spring(dampingRatio = 1f, stiffness = 150f), label = "needle")
     Canvas(Modifier.fillMaxSize()) {
         val pivot = Offset(size.width / 2, size.height - 12.dp.toPx())
         val r = minOf(size.width * 0.55f, size.height * 0.62f)
@@ -130,45 +130,57 @@ private fun Dial(cents: Float?, accent: Color) {
     }
 }
 
+private const val HISTORY_NS = 4_000_000_000L // seconds of trace on screen
+
+/** Scrolling pitch trace: newest at the top, flat to the left, sharp to the right. */
 @Composable
-private fun Strobe(cents: Float?, accent: Color) {
+private fun History(cents: Float?) {
     val latest by rememberUpdatedState(cents)
-    // Each row's position, in stripe cycles of the top row (0 = lined up)
-    var phases by remember { mutableStateOf(List(4) { it * 0.23f }) }
+    val points = remember { ArrayDeque<Pair<Long, Float?>>() }
+    var now by remember { mutableStateOf(0L) }
     LaunchedEffect(Unit) {
-        var last = withFrameNanos { it }
         while (true) {
-            val now = withFrameNanos { it }
-            val dt = ((now - last) / 1e9f).coerceAtMost(0.05f)
-            last = now
-            val c = latest ?: continue
-            phases = phases.mapIndexed { band, p ->
-                if (abs(c) <= IN_TUNE) {
-                    // Glide the shortest way into line, then stay locked
-                    val gap = if (p > 0.5f) 1f - p else -p
-                    (p + gap * (dt * 6f).coerceAtMost(1f)).mod(1f)
-                } else {
-                    // Flat drifts left, sharp drifts right, each row at its own speed
-                    val speed = 0.03f * (0.6f + 0.35f * band)
-                    (p + c.coerceIn(-50f, 50f) * speed * dt).mod(1f)
-                }
+            withFrameNanos { t ->
+                points.addLast(t to latest)
+                while (t - points.first().first > HISTORY_NS) points.removeFirst()
+                now = t
             }
         }
     }
     Canvas(Modifier.fillMaxSize()) {
-        val base = size.width / 4f
-        val row = size.height / 4f
-        for (band in 0..3) {
-            val period = base / (1 shl band)
-            var x = (phases[band] * base).mod(period) - period
-            while (x < size.width) {
-                drawRect(
-                    accent.copy(alpha = 1f - band * 0.14f),
-                    topLeft = Offset(x, band * row + 3.dp.toPx()),
-                    size = Size(period / 2, row - 6.dp.toPx())
-                )
-                x += period
-            }
+        val top = 14.dp.toPx()
+        val half = size.width / 2 - 10.dp.toPx()
+        fun xOf(c: Float) = size.width / 2 + c.coerceIn(-50f, 50f) / 50f * half
+        fun colorOf(c: Float) = if (abs(c) <= IN_TUNE) Green else Red
+
+        // In-tune zone, grid every 10 cents, center axis
+        drawRect(Green.copy(alpha = 0.15f), Offset(xOf(-IN_TUNE), 0f),
+            Size(xOf(IN_TUNE) - xOf(-IN_TUNE), size.height))
+        for (g in -50..50 step 10) {
+            drawLine(
+                if (g == 0) Green.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.08f),
+                Offset(xOf(g.toFloat()), 0f), Offset(xOf(g.toFloat()), size.height),
+                strokeWidth = 1.dp.toPx()
+            )
         }
+
+        var prevPos: Offset? = null
+        var prevCents = 0f
+        for ((time, c) in points) {
+            if (c == null) { prevPos = null; continue }
+            val pos = Offset(xOf(c), top + (now - time).toFloat() / HISTORY_NS * (size.height - top))
+            val from = prevPos
+            // Don't join across a jump to a different note
+            if (from != null && abs(c - prevCents) < 40f) {
+                drawLine(colorOf(c), from, pos, strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+            }
+            prevPos = pos
+            prevCents = c
+        }
+        latest?.let { drawCircle(colorOf(it), 9.dp.toPx(), Offset(xOf(it), top)) }
+    }
+    Box(Modifier.fillMaxSize()) {
+        Text("♭", color = Dim, fontSize = 28.sp, modifier = Modifier.align(Alignment.TopStart))
+        Text("♯", color = Dim, fontSize = 28.sp, modifier = Modifier.align(Alignment.TopEnd))
     }
 }
